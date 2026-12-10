@@ -314,6 +314,15 @@ fi
 rebuild_sucompat_h() {
     [ -f "$SUCOMPAT_H" ] || return 0
 
+    if [ "$MANAGER" = "resukisu" ]; then
+        if ! grep -q "TIF_PROC_IN_KSU_EXECVE" "$SUCOMPAT_H" 2>/dev/null && \
+           ! grep -q "TIF_PROC_IN_KSU_EXECVE" "$(dirname "$0")/include/linux/susfs_def.h" 2>/dev/null; then
+            sed -i '1i #ifndef TIF_PROC_IN_KSU_EXECVE\n#define TIF_PROC_IN_KSU_EXECVE 35\n#endif' "$SUCOMPAT_H"
+        fi
+        echo "[SUSFS-Fixup] sucompat.h: Keeping native ReSukiSU header"
+        return 0
+    fi
+
     # Detect which functions exist in sucompat.c to declare them correctly
     local has_execve_sucompat=0 has_execveat_sucompat=0
     if [ -f "$SUCOMPAT_C" ]; then
