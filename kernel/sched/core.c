@@ -8576,6 +8576,10 @@ long sched_setaffinity(pid_t pid, const struct cpumask *in_mask)
 	struct affinity_context ac;
 	struct cpumask *user_mask;
 	struct task_struct *p;
+	cpumask_var_t app_mask;
+	bool override_prime = false;
+	uid_t target_uid = 0;
+	unsigned int cpu;
 	int retval = 0;
 	bool skip = false;
 
@@ -8586,6 +8590,8 @@ long sched_setaffinity(pid_t pid, const struct cpumask *in_mask)
 		rcu_read_unlock();
 		return -ESRCH;
 	}
+
+	target_uid = __kuid_val(__task_cred(p)->uid);
 
 	/* Prevent p going away */
 	get_task_struct(p);
@@ -8614,6 +8620,24 @@ long sched_setaffinity(pid_t pid, const struct cpumask *in_mask)
 		goto out_put_task;
 
 	/*
+	 * Redirect exclusive prime-core (CPU 7) pinning by Android apps
+	 * to cores 0-6 so games spread load across the A720 clusters.
+	 */
+	if (target_uid >= 10000 &&
+	    nr_cpu_ids > 7 &&
+	    cpumask_weight(in_mask) == 1 &&
+	    cpumask_test_cpu(7, in_mask) &&
+	    alloc_cpumask_var(&app_mask, GFP_KERNEL)) {
+		cpumask_clear(app_mask);
+		for (cpu = 0; cpu <= 6; cpu++) {
+			if (cpu_possible(cpu))
+				cpumask_set_cpu(cpu, app_mask);
+		}
+		in_mask = app_mask;
+		override_prime = true;
+	}
+
+	/*
 	 * With non-SMP configs, user_cpus_ptr/user_mask isn't used and
 	 * alloc_user_cpus_ptr() returns NULL.
 	 */
@@ -8636,6 +8660,8 @@ long sched_setaffinity(pid_t pid, const struct cpumask *in_mask)
 	kfree(ac.user_mask);
 
 out_put_task:
+	if (override_prime)
+		free_cpumask_var(app_mask);
 	put_task_struct(p);
 	return retval;
 }
